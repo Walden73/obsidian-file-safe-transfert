@@ -43,6 +43,33 @@ export function isHiddenName(name: string): boolean {
 	return name.startsWith(".");
 }
 
+export interface VersionUpdateCheck {
+	updated: boolean;
+	previousVersion: string | null;
+	currentVersion: string;
+}
+
+/**
+ * Compare la dernière version mémorisée avec la version actuellement chargée.
+ * Lors d'une toute première installation (aucune version précédente), on ne signale pas de mise à jour.
+ */
+export function checkVersionUpdate(
+	previousVersion: string | null | undefined,
+	currentVersion: string
+): VersionUpdateCheck {
+	const prev = previousVersion?.trim() || null;
+	if (!prev || prev === currentVersion) {
+		return { updated: false, previousVersion: prev, currentVersion };
+	}
+	return { updated: true, previousVersion: prev, currentVersion };
+}
+
+export function formatUpdateNotice(previousVersion: string, currentVersion: string, french: boolean): string {
+	return french
+		? `File Safe Transfert\u00a0: mis à jour vers la v${currentVersion} (depuis la v${previousVersion}).`
+		: `File Safe Transfert: updated to v${currentVersion} (from v${previousVersion}).`;
+}
+
 export function isPathInside(parentAbs: string, candidateAbs: string): boolean {
 	const normParent = path.normalize(parentAbs + path.sep);
 	const normCandidate = path.normalize(candidateAbs + path.sep);

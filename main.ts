@@ -12,6 +12,8 @@ import * as path from "path";
 import {
 	DestVault,
 	TransferMode,
+	checkVersionUpdate,
+	formatUpdateNotice,
 	getObsidianJsonPath,
 	getSubFolders,
 	listOtherVaults,
@@ -37,8 +39,14 @@ const plural = (n: number, word: string) => `${n} ${word}${n > 1 ? "s" : ""}`;
 const notesLabel = (n: number) => plural(n, "note");
 const foldersLabel = (n: number) => plural(n, FR ? "dossier" : "folder");
 
+interface PluginData {
+	lastSeenVersion?: string;
+}
+
 export default class FileSafeTransfertPlugin extends Plugin {
 	async onload() {
+		await this.notifyIfUpdated();
+
 		// 1 élément : fichier OU dossier (explorateur, onglet, lien interne, recherche…)
 		this.registerEvent(
 			this.app.workspace.on("file-menu", (menu: Menu, file: TAbstractFile | null) => {
@@ -53,6 +61,24 @@ export default class FileSafeTransfertPlugin extends Plugin {
 				this.buildMenu(menu, files ?? []);
 			})
 		);
+	}
+
+	private async notifyIfUpdated() {
+		try {
+			const data: PluginData = (await this.loadData()) ?? {};
+			const currentVersion = this.manifest.version;
+			const result = checkVersionUpdate(data.lastSeenVersion, currentVersion);
+
+			if (result.updated && result.previousVersion) {
+				new Notice(formatUpdateNotice(result.previousVersion, currentVersion, FR), 8000);
+			}
+
+			if (data.lastSeenVersion !== currentVersion) {
+				await this.saveData({ ...data, lastSeenVersion: currentVersion });
+			}
+		} catch (e) {
+			console.error("[File Safe Transfert] vérification de version impossible :", e);
+		}
 	}
 
 	// ---------- Menu ----------

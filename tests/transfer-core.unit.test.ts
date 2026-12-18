@@ -5,6 +5,8 @@ import * as os from "os";
 import * as path from "path";
 
 import {
+	checkVersionUpdate,
+	formatUpdateNotice,
 	getObsidianJsonPath,
 	getSubFolders,
 	isHiddenName,
@@ -161,6 +163,45 @@ describe("Tests unitaires — règles métier de File Safe Transfert", () => {
 			} finally {
 				fs.rmSync(tmp, { recursive: true, force: true });
 			}
+		});
+	});
+
+	describe("checkVersionUpdate et formatUpdateNotice (alerte après mise à jour)", () => {
+		it("ne déclenche pas d'alerte lors d'une première installation", () => {
+			assert.deepEqual(checkVersionUpdate(undefined, "1.1.0"), {
+				updated: false,
+				previousVersion: null,
+				currentVersion: "1.1.0",
+			});
+			assert.deepEqual(checkVersionUpdate("", "1.1.0"), {
+				updated: false,
+				previousVersion: null,
+				currentVersion: "1.1.0",
+			});
+		});
+
+		it("ne déclenche pas d'alerte si la version est identique", () => {
+			assert.deepEqual(checkVersionUpdate("1.1.0", "1.1.0"), {
+				updated: false,
+				previousVersion: "1.1.0",
+				currentVersion: "1.1.0",
+			});
+		});
+
+		it("détecte un changement de version et formate le message en français et en anglais", () => {
+			assert.deepEqual(checkVersionUpdate("1.1.0", "1.2.0"), {
+				updated: true,
+				previousVersion: "1.1.0",
+				currentVersion: "1.2.0",
+			});
+			assert.equal(
+				formatUpdateNotice("1.1.0", "1.2.0", true),
+				"File Safe Transfert\u00a0: mis à jour vers la v1.2.0 (depuis la v1.1.0)."
+			);
+			assert.equal(
+				formatUpdateNotice("1.1.0", "1.2.0", false),
+				"File Safe Transfert: updated to v1.2.0 (from v1.1.0)."
+			);
 		});
 	});
 });
