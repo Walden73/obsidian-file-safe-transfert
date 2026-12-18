@@ -15,5 +15,5 @@
     "esModuleInterop": true,
     "skipLibCheck": true
   },
-  "include": ["main.ts"]
+  "include": ["main.ts", "transfer-core.ts"]
 }

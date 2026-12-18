@@ -1,15 +1,24 @@
 /*
- * File Safe Transfert — déplace (pas copie) notes et dossiers d'un coffre à l'autre.
- * Mécanique : clic droit > Safe Transfert > Coffre > arborescence (racine + sous-dossiers). Validation directe.
- * Les dossiers sont déplacés avec tout leur contenu (sous-dossiers et fichiers inclus).
+ * File Safe Transfert — déplace ou copie notes et dossiers d'un coffre à l'autre.
+ * Mécanique : clic droit > Safe Transfert / Safe Copie > Coffre > arborescence (racine + sous-dossiers).
+ * Les dossiers sont transférés avec tout leur contenu (sous-dossiers et fichiers inclus).
  * Auteur : FluXart Studio — https://www.fluxart.fr
  */
 
 import * as obsidian from "obsidian";
 import { Menu, Notice, Plugin, TAbstractFile, TFile, TFolder } from "obsidian";
-import * as fs from "fs";
-import * as os from "os";
 import * as path from "path";
+
+import {
+	DestVault,
+	TransferMode,
+	getObsidianJsonPath,
+	getSubFolders,
+	listOtherVaults,
+	partitionSelection,
+	transferFile,
+	transferFolder,
+} from "./transfer-core";
 
 // ---------- Langue : français si Obsidian est en français, sinon anglais ----------
 
@@ -28,11 +37,6 @@ const plural = (n: number, word: string) => `${n} ${word}${n > 1 ? "s" : ""}`;
 const notesLabel = (n: number) => plural(n, "note");
 const foldersLabel = (n: number) => plural(n, FR ? "dossier" : "folder");
 
-interface DestVault {
-	name: string;
-	path: string;
-}
-
 export default class FileSafeTransfertPlugin extends Plugin {
 	async onload() {
 		// 1 élément : fichier OU dossier (explorateur, onglet, lien interne, recherche…)
@@ -50,8 +54,6 @@ export default class FileSafeTransfertPlugin extends Plugin {
 			})
 		);
 	}
-
-	onunload() {}
 
 	// ---------- Menu ----------
 
@@ -77,7 +79,7 @@ export default class FileSafeTransfertPlugin extends Plugin {
 					.setTitle(FR ? "Safe Transfert — aucun autre coffre" : "Safe Transfer — no other vault")
 					.setIcon("arrow-right-left")
 					.onClick(() => {
-						new Notice(FR ? "File Safe Transfert : aucun autre coffre détecté." : "File Safe Transfert: no other vault found.");
+						new Notice(FR ? "File Safe Transfert\u00a0: aucun autre coffre détecté." : "File Safe Transfert: no other vault found.");
 					});
 			});
 			return;
@@ -87,8 +89,8 @@ export default class FileSafeTransfertPlugin extends Plugin {
 		this.addTransferMenu(menu, items, vaults, "copy", label);
 	}
 
-	// Ajoute un menu de transfert (deplacer ou copier) avec l'arborescence destination.
-	private addTransferMenu(menu: Menu, items: (TFile | TFolder)[], vaults: DestVault[], mode: "move" | "copy", label: string) {
+	// Ajoute un menu de transfert (déplacer ou copier) avec l'arborescence destination.
+	private addTransferMenu(menu: Menu, items: (TFile | TFolder)[], vaults: DestVault[], mode: TransferMode, label: string) {
 		const isCopy = mode === "copy";
 		menu.addItem((item) => {
 			const title = isCopy ? (FR ? "Safe Copie" : "Safe Copy") : (FR ? "Safe Transfert" : "Safe Transfer");
@@ -108,41 +110,54 @@ export default class FileSafeTransfertPlugin extends Plugin {
 		});
 	}
 
-	// ---------- Déplacement réel (pas de copie) ----------
+	// ---------- Transfert (déplacement ou copie) ----------
 
-	private async transferSelection(items: (TFile | TFolder)[], destVault: DestVault, destFolder: string, mode: "move" | "copy") {
+	private async transferSelection(items: (TFile | TFolder)[], destVault: DestVault, destFolder: string, mode: TransferMode) {
 		const isCopy = mode === "copy";
-		let movedFiles = 0;
-		let movedFolders = 0;
+		let transferredFiles = 0;
+		let transferredFolders = 0;
 		const errors: string[] = [];
 
-		// Trie : fichiers d'abord, dossiers ensuite (évite les doubles si un fichier
-		// sélectionné se trouve aussi dans un dossier sélectionné : le dossier gagne).
-		const folderPaths = new Set(items.filter((i): i is TFolder => i instanceof TFolder).map((f) => f.path));
-		const files = items.filter((i): i is TFile => {
-			if (!(i instanceof TFile)) return false;
-			for (const fp of folderPaths) {
-				if (i.path === fp || i.path.startsWith(fp + "/")) return false; // déjà couvert par le dossier
-			}
-			return true;
-		});
-		const folders = items.filter((i): i is TFolder => i instanceof TFolder);
+		const tagged = items.map((item) => ({
+			kind: (item instanceof TFolder ? "folder" : "file") as "file" | "folder",
+			path: item.path,
+			item,
+		}));
+		const { files, folders } = partitionSelection(tagged);
 
-		for (const file of files) {
+		for (const entry of files) {
+			const file = entry.item as TFile;
 			try {
-				if (isCopy) await this.copySingleFile(file, destVault, destFolder);
-				else await this.moveSingleFile(file, destVault, destFolder);
-				movedFiles++;
+				const srcAbs = this.getAbsolutePath(file);
+				await transferFile({
+					srcAbs: srcAbs ?? "",
+					fileName: file.name,
+					destVaultPath: destVault.path,
+					destFolder,
+					mode,
+					french: FR,
+					removeSource: () => this.trashOrDelete(file),
+				});
+				transferredFiles++;
 			} catch (e: any) {
 				errors.push(`${file.path} : ${e?.message ?? e}`);
 			}
 		}
 
-		for (const folder of folders) {
+		for (const entry of folders) {
+			const folder = entry.item as TFolder;
 			try {
-				if (isCopy) await this.copySingleFolder(folder, destVault, destFolder);
-				else await this.moveSingleFolder(folder, destVault, destFolder);
-				movedFolders++;
+				const srcAbs = this.getAbsolutePath(folder);
+				await transferFolder({
+					srcAbs: srcAbs ?? "",
+					folderName: folder.name,
+					destVaultPath: destVault.path,
+					destFolder,
+					mode,
+					french: FR,
+					removeSource: () => this.trashOrDelete(folder, true),
+				});
+				transferredFolders++;
 			} catch (e: any) {
 				errors.push(`${folder.path} : ${e?.message ?? e}`);
 			}
@@ -150,12 +165,12 @@ export default class FileSafeTransfertPlugin extends Plugin {
 
 		const destLabel = destFolder ? `${destVault.name} / ${destFolder}/` : `${destVault.name} / ${FR ? "Racine" : "Root"}`;
 		const parts: string[] = [];
-		if (movedFiles > 0) parts.push(notesLabel(movedFiles));
-		if (movedFolders > 0) parts.push(foldersLabel(movedFolders));
+		if (transferredFiles > 0) parts.push(notesLabel(transferredFiles));
+		if (transferredFolders > 0) parts.push(foldersLabel(transferredFolders));
 		const verb = FR
-			? (isCopy ? "copié" : "déplacé") + (movedFiles + movedFolders > 1 ? "s" : "")
+			? (isCopy ? "copié" : "déplacé") + (transferredFiles + transferredFolders > 1 ? "s" : "")
 			: isCopy ? "copied" : "moved";
-		const sep = FR ? " :" : ":";
+		const sep = FR ? "\u00a0:" : ":";
 		if (parts.length > 0) {
 			new Notice(`File Safe Transfert${sep} ${parts.join(" + ")} ${verb} → ${destLabel}`);
 		}
@@ -163,158 +178,19 @@ export default class FileSafeTransfertPlugin extends Plugin {
 			new Notice(`File Safe Transfert${sep} ${errors.length} ${FR ? "échec(s)" : "failure(s)"} — ${errors[0]}`);
 			console.error("[File Safe Transfert] échecs :", errors);
 		}
-		if (movedFiles === 0 && movedFolders === 0 && errors.length === 0) {
+		if (transferredFiles === 0 && transferredFolders === 0 && errors.length === 0) {
 			new Notice(FR
-				? `File Safe Transfert : rien à ${isCopy ? "copier" : "déplacer"}.`
+				? `File Safe Transfert\u00a0: rien à ${isCopy ? "copier" : "déplacer"}.`
 				: `File Safe Transfert: nothing to ${isCopy ? "copy" : "move"}.`);
 		}
 	}
 
-	private async moveSingleFile(file: TFile, destVault: DestVault, destFolder: string) {
-		const srcAbs = this.getAbsolutePath(file);
-		if (!srcAbs || !fs.existsSync(srcAbs)) {
-			throw new Error("introuvable");
-		}
-
-		const destDirAbs = destFolder ? path.join(destVault.path, destFolder) : destVault.path;
-		fs.mkdirSync(destDirAbs, { recursive: true });
-
-		const destAbs = this.resolveUniquePath(destDirAbs, file.name);
-		const data = await fs.promises.readFile(srcAbs);
-		await fs.promises.writeFile(destAbs, data);
-
-		// Supprime la source : c'est un DÉPLACEMENT, pas une copie.
+	private async trashOrDelete(item: TFile | TFolder, force = false) {
 		try {
-			await this.app.fileManager.trashFile(file);
+			await this.app.fileManager.trashFile(item);
 		} catch {
-			await this.app.vault.delete(file);
+			await this.app.vault.delete(item, force);
 		}
-	}
-
-	private async moveSingleFolder(folder: TFolder, destVault: DestVault, destFolder: string) {
-		if (folder.name === ".obsidian" || folder.name === ".trash" || folder.name.startsWith(".")) {
-			throw new Error("dossier système — déplacement refusé");
-		}
-		const srcAbs = this.getAbsolutePath(folder);
-		if (!srcAbs || !fs.existsSync(srcAbs)) {
-			throw new Error("introuvable");
-		}
-		const stat = await fs.promises.stat(srcAbs);
-		if (!stat.isDirectory()) {
-			throw new Error("n'est plus un dossier");
-		}
-
-		const destParentAbs = destFolder ? path.join(destVault.path, destFolder) : destVault.path;
-		fs.mkdirSync(destParentAbs, { recursive: true });
-
-		const destAbs = this.resolveUniqueDirPath(destParentAbs, folder.name);
-
-		// Garde-fou : refuse si la destination se trouve dans la source
-		// (possible uniquement si les coffres sont imbriqués).
-		const normSrc = path.normalize(srcAbs + path.sep);
-		const normDest = path.normalize(destAbs + path.sep);
-		if (normDest.startsWith(normSrc)) {
-			throw new Error("destination dans la source — déplacement refusé");
-		}
-
-		await this.copyDirRecursive(srcAbs, destAbs);
-
-		// Supprime la source : c'est un DÉPLACEMENT, pas une copie.
-		try {
-			await this.app.fileManager.trashFile(folder);
-		} catch {
-			await this.app.vault.delete(folder, true);
-		}
-	}
-
-	private async copySingleFile(file: TFile, destVault: DestVault, destFolder: string) {
-		const srcAbs = this.getAbsolutePath(file);
-		if (!srcAbs || !fs.existsSync(srcAbs)) {
-			throw new Error("introuvable");
-		}
-
-		const destDirAbs = destFolder ? path.join(destVault.path, destFolder) : destVault.path;
-		fs.mkdirSync(destDirAbs, { recursive: true });
-
-		const destAbs = this.resolveUniquePath(destDirAbs, file.name);
-		const data = await fs.promises.readFile(srcAbs);
-		await fs.promises.writeFile(destAbs, data);
-		// Copie : la source est conservée.
-	}
-
-	private async copySingleFolder(folder: TFolder, destVault: DestVault, destFolder: string) {
-		if (folder.name === ".obsidian" || folder.name === ".trash" || folder.name.startsWith(".")) {
-			throw new Error("dossier système — copie refusée");
-		}
-		const srcAbs = this.getAbsolutePath(folder);
-		if (!srcAbs || !fs.existsSync(srcAbs)) {
-			throw new Error("introuvable");
-		}
-		const stat = await fs.promises.stat(srcAbs);
-		if (!stat.isDirectory()) {
-			throw new Error("n'est plus un dossier");
-		}
-
-		const destParentAbs = destFolder ? path.join(destVault.path, destFolder) : destVault.path;
-		fs.mkdirSync(destParentAbs, { recursive: true });
-
-		const destAbs = this.resolveUniqueDirPath(destParentAbs, folder.name);
-
-		// Garde-fou : refuse si la destination se trouve dans la source
-		// (possible uniquement si les coffres sont imbriqués).
-		const normSrc = path.normalize(srcAbs + path.sep);
-		const normDest = path.normalize(destAbs + path.sep);
-		if (normDest.startsWith(normSrc)) {
-			throw new Error("destination dans la source — copie refusée");
-		}
-
-		await this.copyDirRecursive(srcAbs, destAbs);
-		// Copie : la source est conservée.
-	}
-
-	private async copyDirRecursive(src: string, dest: string) {
-		const cp = (fs.promises as any).cp;
-		if (typeof cp === "function") {
-			await cp.call(fs.promises, src, dest, { recursive: true });
-			return;
-		}
-		// Repli pour les vieux runtimes sans fs.promises.cp (Node < 16.7).
-		await fs.promises.mkdir(dest, { recursive: true });
-		const entries = await fs.promises.readdir(src, { withFileTypes: true });
-		for (const entry of entries) {
-			const s = path.join(src, entry.name);
-			const d = path.join(dest, entry.name);
-			if (entry.isDirectory()) {
-				await this.copyDirRecursive(s, d);
-			} else if (entry.isSymbolicLink()) {
-				const target = await fs.promises.readlink(s);
-				await fs.promises.symlink(target, d);
-			} else {
-				await fs.promises.copyFile(s, d);
-			}
-		}
-	}
-
-	private resolveUniquePath(dir: string, fileName: string): string {
-		const ext = path.extname(fileName);
-		const base = path.basename(fileName, ext);
-		let candidate = path.join(dir, fileName);
-		let i = 1;
-		while (fs.existsSync(candidate)) {
-			candidate = path.join(dir, `${base} (${i})${ext}`);
-			i++;
-		}
-		return candidate;
-	}
-
-	private resolveUniqueDirPath(parentDir: string, dirName: string): string {
-		let candidate = path.join(parentDir, dirName);
-		let i = 1;
-		while (fs.existsSync(candidate)) {
-			candidate = path.join(parentDir, `${dirName} (${i})`);
-			i++;
-		}
-		return candidate;
 	}
 
 	private getAbsolutePath(item: TAbstractFile): string | null {
@@ -337,60 +213,16 @@ export default class FileSafeTransfertPlugin extends Plugin {
 		return "";
 	}
 
-	private getObsidianJsonPath(): string | null {
-		try {
-			if (process.platform === "darwin") {
-				return path.join(os.homedir(), "Library", "Application Support", "obsidian", "obsidian.json");
-			}
-			if (process.platform === "win32") {
-				const base = process.env.APPDATA || path.join(os.homedir(), "AppData", "Roaming");
-				return path.join(base, "obsidian", "obsidian.json");
-			}
-			// linux + autres unix
-			const xdg = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config");
-			return path.join(xdg, "obsidian", "obsidian.json");
-		} catch {
-			return null;
-		}
-	}
-
 	private getOtherVaults(): DestVault[] {
-		const current = this.getCurrentVaultPath();
-		const jsonPath = this.getObsidianJsonPath();
-		if (!jsonPath || !fs.existsSync(jsonPath)) return [];
-
-		try {
-			const raw = fs.readFileSync(jsonPath, "utf-8");
-			const json = JSON.parse(raw);
-			const dict = json?.vaults ?? {};
-			const out: DestVault[] = [];
-
-			for (const key of Object.keys(dict)) {
-				const p: string | undefined = dict[key]?.path;
-				if (!p) continue;
-				if (!fs.existsSync(p)) continue;
-				try {
-					if (current && path.normalize(p) === current) continue; // exclut le coffre courant
-				} catch {
-					continue;
-				}
-				out.push({ name: path.basename(p) || p, path: p });
-			}
-
-			out.sort((a, b) => a.name.localeCompare(b.name, "fr"));
-			return out;
-		} catch (e) {
-			console.error("[File Safe Transfert] lecture obsidian.json impossible :", e);
-			return [];
-		}
+		return listOtherVaults(getObsidianJsonPath(), this.getCurrentVaultPath());
 	}
 
-	// Construit recursivement l'arborescence des dossiers destination dans un menu.
-	// Un dossier ayant des sous-dossiers devient un element avec sous-menu ;
-	// la premiere entree "Envoyer ici" deplace vers ce dossier lui-meme.
-	private addDestinationTree(menu: Menu, vault: DestVault, items: (TFile | TFolder)[], relativePath: string, label: string, mode: "move" | "copy" = "move") {
+	// Construit récursivement l'arborescence des dossiers destination dans un menu.
+	// Un dossier ayant des sous-dossiers devient un élément avec sous-menu ;
+	// la première entrée "Envoyer ici" / "Copier ici" cible ce dossier lui-même.
+	private addDestinationTree(menu: Menu, vault: DestVault, items: (TFile | TFolder)[], relativePath: string, label: string, mode: TransferMode = "move") {
 		const isCopy = mode === "copy";
-		const children = this.getSubFolders(vault.path, relativePath);
+		const children = getSubFolders(vault.path, relativePath);
 		if (children.length === 0) {
 			menu.addItem((destItem) => {
 				destItem
@@ -425,19 +257,5 @@ export default class FileSafeTransfertPlugin extends Plugin {
 				this.addDestinationTree(subMenu, vault, items, childRel, `📁 ${child}/`, mode);
 			}
 		});
-	}
-
-	private getSubFolders(vaultPath: string, relativePath: string): string[] {
-		const abs = relativePath ? path.join(vaultPath, relativePath) : vaultPath;
-		try {
-			const entries = fs.readdirSync(abs, { withFileTypes: true });
-			return entries
-				.filter((e) => e.isDirectory())
-				.map((e) => e.name)
-				.filter((n) => n !== ".obsidian" && n !== ".trash" && !n.startsWith("."))
-				.sort((a, b) => a.localeCompare(b, "fr"));
-		} catch {
-			return [];
-		}
 	}
 }

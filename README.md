@@ -11,9 +11,9 @@ Move or copy notes and folders from one Obsidian vault to another with a simple 
 ### Usage
 
 1. Select one or more notes and/or folders in the file explorer (Cmd/Ctrl + click).
-2. Right-click, then choose **Safe Transfert** to move, or **Safe Copie** to copy.
+2. Right-click, then choose **Safe Transfer** to move, or **Safe Copy** to copy.
 3. Choose the destination vault (the current vault is excluded).
-4. Choose the root or a first-level folder (for a copy, then click **Copier ici**).
+4. Browse the destination folder tree (root or any subfolder) and click **Send here** / **Copy here** (or click directly on a leaf folder).
 5. The action is immediate, with a confirmation notice.
 
 ### Safety
@@ -25,7 +25,7 @@ Move or copy notes and folders from one Obsidian vault to another with a simple 
 
 ### Manual installation
 
-1. Copy `manifest.json`, `main.js` (and `styles.css`) into `<your-vault>/.obsidian/plugins/file-safe-transfert/`.
+1. Copy `manifest.json` and `main.js` into `<your-vault>/.obsidian/plugins/file-safe-transfert/`.
 2. Obsidian → Settings → Community plugins → enable **File Safe Transfert**.
 
 ### Development
@@ -34,6 +34,7 @@ Move or copy notes and folders from one Obsidian vault to another with a simple 
 npm install
 npm run dev      # watch
 npm run build    # production build
+npm test         # unit & integration tests
 ```
 
 ### License
@@ -55,7 +56,7 @@ Déplace ou copie des notes et dossiers d'un coffre Obsidian à l'autre par un s
 1. Sélectionnez une ou plusieurs notes et/ou dossiers dans l'explorateur (Cmd/Ctrl + clic).
 2. Clic droit, puis **Safe Transfert** pour déplacer, ou **Safe Copie** pour copier.
 3. Choisissez le coffre de destination (le coffre courant est exclu).
-4. Choisissez la racine ou un dossier de premier niveau (pour une copie, cliquez ensuite sur **Copier ici**).
+4. Parcourez l'arborescence de destination (racine ou n'importe quel sous-dossier) puis cliquez sur **Envoyer ici** / **Copier ici** (ou directement sur un dossier sans sous-dossiers).
 5. L'action est immédiate, avec une notification de confirmation.
 
 ### Sécurité
@@ -67,7 +68,7 @@ Déplace ou copie des notes et dossiers d'un coffre Obsidian à l'autre par un s
 
 ### Installation manuelle
 
-1. Copiez `manifest.json`, `main.js` (et `styles.css`) dans `<votre-coffre>/.obsidian/plugins/file-safe-transfert/`.
+1. Copiez `manifest.json` et `main.js` dans `<votre-coffre>/.obsidian/plugins/file-safe-transfert/`.
 2. Obsidian → Paramètres → Extensions tierces → activez **File Safe Transfert**.
 
 ### Développement
@@ -76,6 +77,7 @@ Déplace ou copie des notes et dossiers d'un coffre Obsidian à l'autre par un s
 npm install
 npm run dev      # watch
 npm run build    # build de production
+npm test         # tests unitaires et d'intégration
 ```
 
 ### Licence
