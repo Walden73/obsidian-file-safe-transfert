@@ -1,0 +1,10 @@
+{
+  "id": "file-safe-transfert",
+  "name": "File Safe Transfert",
+  "version": "1.1.0",
+  "minAppVersion": "1.0.0",
+  "description": "Move or copy notes from one vault to another with a simple right-click on the files.\nDéplace ou copie des notes d'un coffre à l'autre par un simple clic droit sur les fichiers concernés.",
+  "author": "FluXart Studio",
+  "authorUrl": "https://www.fluxart.fr",
+  "isDesktopOnly": true
+}
