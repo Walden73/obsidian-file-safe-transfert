@@ -1,4 +1,8 @@
+<img src="https://raw.githubusercontent.com/Walden73/obsidian-file-safe-transfert/HEAD/.github/readme/icon.png" width="112" alt="File Safe Transfert">
+
 # File Safe Transfert
+
+![File Safe Transfert – démo](https://raw.githubusercontent.com/Walden73/obsidian-file-safe-transfert/HEAD/.github/readme/demo.gif)
 
 ## English
 
